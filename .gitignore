@@ -39,3 +39,4 @@ workers/app/
 
 # logo 光栅化临时工具
 .logotool/
+.dev.vars

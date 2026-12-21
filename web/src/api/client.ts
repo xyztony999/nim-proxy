@@ -22,6 +22,19 @@ export class ApiError extends Error {
   }
 }
 
+// Build "path?key=value" with null/undefined/empty-string params omitted
+// (models PageSpec §1: withQuery in client.ts, boolean false must survive).
+export function withQuery(path: string, params?: Record<string, string | number | boolean | null | undefined>): string {
+  if (!params) return path;
+  const q = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value === undefined || value === null || value === "") continue;
+    q.set(key, String(value));
+  }
+  const qs = q.toString();
+  return qs ? `${path}?${qs}` : path;
+}
+
 export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   const token = getToken();

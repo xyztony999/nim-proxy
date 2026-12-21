@@ -1,0 +1,28 @@
+# 技术栈 Profile：React Web 栈（仓内覆盖版）
+# 契约：engine/02-profile-spec.md §2.3；仓内 profile 优先于引擎随发栈（core.readManifests 先读项目仓）
+# 覆盖原因：本仓前端工程根是仓根下的 web/ 子目录，而构建门禁固定在仓根执行 npm 命令；
+# 需声明 FRONTEND_ROOT（.claude/settings.json env）供槽位解析，构建命令用 --prefix 进入工程根。
+apiVersion: 1
+profile:
+  name: react-vite-web
+  type: techstack
+  title: React Web 栈（React 19 / Vite / MUI 或轻渲染层 / Bun 或 npm）
+  depends: []
+
+stack:
+  layers: [frontend]
+  requires_env: [FRONTEND_ROOT]
+  build:
+    # 构建验证（含 tsc -b 类型检查）；仓根执行，--prefix 进入 web/ 工程根
+    command: "npm --prefix web run build"
+    module_pattern: "{app}"
+  codegen:
+    specs: skills/frontend-specs/SKILL.md
+  validation:
+    rules: [rules/frontend-rules.md]
+
+assets:
+  skills:
+    - skills/frontend-specs
+  rules:
+    - rules/frontend-rules.md

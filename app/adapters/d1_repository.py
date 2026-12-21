@@ -260,6 +260,164 @@ class D1Repository:
         cl = await self._first("SELECT COUNT(*) AS n FROM np_client_key WHERE revoked_at IS NULL")
         return {"upstream": int(up["n"]), "client": int(cl["n"])}  # type: ignore[index]
 
+    # model catalog
+
+    async def list_model_catalog(
+        self,
+        *,
+        probe_status: str | None = None,
+        selected: bool | None = None,
+        keyword: str | None = None,
+    ) -> list[dict]:
+        await self.migrate()
+        # probe_key_label derived at read time (join), never stored.
+        sql = (
+            "SELECT e.*, k.label AS probe_key_label FROM np_model_catalog e "
+            "LEFT JOIN np_upstream_key k ON e.probe_key_id=k.id"
+        )
+        where, params = [], []
+        if probe_status:
+            where.append("e.probe_status=?")
+            params.append(probe_status)
+        if selected is not None:
+            where.append("e.selected=?")
+            params.append(1 if selected else 0)
+        if keyword:
+            where.append("e.model LIKE ?")
+            params.append(f"%{keyword}%")
+        clause = (" WHERE " + " AND ".join(where)) if where else ""
+        return await self._all(sql + clause + " ORDER BY e.model", tuple(params))
+
+    async def get_model_catalog(self, entry_id: str) -> dict | None:
+        return await self._first("SELECT * FROM np_model_catalog WHERE id=?", (entry_id,))
+
+    async def upsert_model_catalog(self, entries: list[dict], now: str) -> tuple[int, int]:
+        added = 0
+        for entry in entries:
+            exists = await self._first(
+                "SELECT 1 AS x FROM np_model_catalog WHERE model=?", (entry["model"],)
+            )
+            if exists is None:
+                # New entry: unprobed, unselected, first_seen_at = now.
+                await self._run(
+                    "INSERT INTO np_model_catalog "
+                    "(id,model,owned_by,upstream_created,selected,probe_status,"
+                    "first_seen_at,last_seen_at,created_at,updated_at) "
+                    "VALUES (?,?,?,?,0,'unprobed',?,?,?,?)",
+                    (
+                        _new_id(),
+                        entry["model"],
+                        entry.get("owned_by"),
+                        entry.get("upstream_created"),
+                        now,
+                        now,
+                        now,
+                        now,
+                    ),
+                )
+                added += 1
+            else:
+                # Alignment never touches selected/probe fields.
+                await self._run(
+                    "UPDATE np_model_catalog SET owned_by=?, upstream_created=?, "
+                    "last_seen_at=?, updated_at=? WHERE model=?",
+                    (
+                        entry.get("owned_by"),
+                        entry.get("upstream_created"),
+                        now,
+                        now,
+                        entry["model"],
+                    ),
+                )
+        # Entries not seen this refresh keep their older last_seen_at (missing
+        # marker). Counted as total rows minus distinct models seen (exact even
+        # when two refreshes happen within the same timestamp tick).
+        total = await self._first("SELECT COUNT(*) AS n FROM np_model_catalog")
+        missing = int(total["n"]) - len({e["model"] for e in entries})  # type: ignore[index]
+        return added, missing
+
+    async def set_model_selection(self, ids: list[str], now: str) -> int:
+        # Full-set overwrite: clear then re-mark. Static SQL only; ids are values.
+        await self._run("UPDATE np_model_catalog SET selected=0, updated_at=?", (now,))
+        for mid in ids:
+            await self._run(
+                "UPDATE np_model_catalog SET selected=1, updated_at=? WHERE id=?", (now, mid)
+            )
+        row = await self._first("SELECT COUNT(*) AS n FROM np_model_catalog WHERE selected=1")
+        return int(row["n"])  # type: ignore[index]
+
+    async def record_probe(self, entry_id: str, snapshot: dict, *, overwrite: bool) -> None:
+        if overwrite:
+            # available/unavailable: full snapshot replaces the previous one.
+            await self._run(
+                "UPDATE np_model_catalog SET probe_status=?, probe_latency_ms=?, probed_at=?, "
+                "probe_key_id=?, probe_note=?, updated_at=? WHERE id=?",
+                (
+                    snapshot["probe_status"],
+                    snapshot.get("probe_latency_ms"),
+                    snapshot.get("probed_at"),
+                    snapshot.get("probe_key_id"),
+                    snapshot.get("probe_note"),
+                    snapshot["updated_at"],
+                    entry_id,
+                ),
+            )
+        else:
+            # probe_error: only status/note; keep the last successful probe snapshot.
+            await self._run(
+                "UPDATE np_model_catalog SET probe_status=?, probe_note=?, updated_at=? WHERE id=?",
+                (
+                    snapshot["probe_status"],
+                    snapshot.get("probe_note"),
+                    snapshot["updated_at"],
+                    entry_id,
+                ),
+            )
+
+    async def list_selected_models(self) -> list[dict]:
+        await self.migrate()
+        return await self._all(
+            "SELECT model, owned_by, upstream_created FROM np_model_catalog "
+            "WHERE selected=1 ORDER BY model"
+        )
+
+    async def count_selected_models(self) -> int:
+        row = await self._first("SELECT COUNT(*) AS n FROM np_model_catalog WHERE selected=1")
+        return int(row["n"])  # type: ignore[index]
+
+    async def model_telemetry_stats(self, days: int = 7) -> dict[str, dict]:
+        cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+        agg = await self._all(
+            "SELECT model, COUNT(*) AS requests, "
+            "SUM(CASE WHEN status>=400 THEN 1 ELSE 0 END) AS errors "
+            "FROM np_request_log WHERE model IS NOT NULL AND ts>=? GROUP BY model",
+            (cutoff,),
+        )
+        latest = await self._all(
+            "SELECT l.model AS model, l.status AS status, l.ts AS ts FROM np_request_log l "
+            "JOIN (SELECT model, MAX(ts) AS ts FROM np_request_log "
+            "      WHERE model IS NOT NULL AND ts>=? GROUP BY model) m "
+            "ON l.model=m.model AND l.ts=m.ts",
+            (cutoff,),
+        )
+        stats = {
+            r["model"]: {
+                "requests": int(r["requests"]),
+                "errors": int(r["errors"] or 0),
+                "last_status": None,
+                "last_seen_at": None,
+            }
+            for r in agg
+        }
+        for r in latest:
+            stats.setdefault(
+                r["model"],
+                {"requests": 0, "errors": 0, "last_status": None, "last_seen_at": None},
+            )
+            stats[r["model"]]["last_status"] = int(r["status"])
+            stats[r["model"]]["last_seen_at"] = r["ts"]
+        return stats
+
     async def get_admin_credential(self) -> dict | None:
         await self.migrate()
         return await self._first("SELECT * FROM np_admin_credential LIMIT 1")

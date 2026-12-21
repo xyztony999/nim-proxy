@@ -20,3 +20,7 @@
 | dimension_type | key | 按密钥 | 正式 | 用量统计维度（D3 引用） |
 | dimension_type | model | 按模型 | 正式 | 用量统计维度（D3 引用） |
 | dimension_type | status | 按状态码 | 正式 | 用量统计维度（D3 引用） |
+| probe_status | unprobed | 未探测 | 正式 | 模型目录探测状态（models D3 定稿引用） |
+| probe_status | available | 可用 | 正式 | 探测 2xx（models D3 定稿引用） |
+| probe_status | unavailable | 不可用 | 正式 | 探测 410/404，模型 EOL/端点不提供（models D3 定稿引用） |
+| probe_status | probe_error | 探测未决 | 正式 | 401/403/429/超时，密钥或限速问题，不覆盖既有快照（models D3 定稿引用） |

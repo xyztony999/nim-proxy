@@ -1,5 +1,8 @@
-# 技术栈 Profile：Python FastAPI 后端栈
-# 契约：engine/02-profile-spec.md §2.3
+# 技术栈 Profile：Python FastAPI 后端栈（仓内覆盖版）
+# 契约：engine/02-profile-spec.md §2.3；仓内 profile 优先于引擎随发栈（core.readManifests 先读项目仓）
+# 覆盖原因：流水线构建门禁在仓根执行 stack.build.command，并把 {module} 替换为业务模块名；
+# 本仓编译单元是固定目录 app/ + workers/ + tests/（与 .github/workflows/ci.yml、CONTRIBUTING.md 一致），
+# 业务模块名（如 models）不是编译单元，故仓内固定真实编译命令、不再用 {module} 占位。
 apiVersion: 1
 profile:
   name: python-fastapi
@@ -11,8 +14,8 @@ stack:
   layers: [backend]
   requires_env: [BACKEND_ROOT]
   build:
-    # 编译验证：字节码编译（零依赖硬门禁）；{module} = 应用包名，单体服务固定
-    command: "python -m compileall -q {module}"
+    # 编译验证：字节码编译（零依赖硬门禁）；仓内固定编译单元，不随业务模块名变化
+    command: "python -m compileall -q app workers tests"
     module_pattern: "app"
   codegen:
     orchestrator_agent: agents/backend-orchestrator.md

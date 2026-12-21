@@ -37,6 +37,8 @@
 | UpstreamKey（管理台引入后） | enabled / disabled | enabled ↔ disabled | 管理员手动启停（ADR-013，不自动停用） |
 | ClientKey（管理台引入后） | enabled / disabled / revoked | enabled ↔ disabled；enabled/disabled → revoked（终态） | 管理员手动启停 / 撤销（软删除） |
 | RequestLog / UsageAggregate | 无状态 | 追加写 + 过期清理 | 请求完成 / 聚合周期 |
+| ModelCatalogEntry.probe_status | unprobed / available / unavailable / probe_error | unprobed → 任意（首次探测）；available/unavailable → 任意（重测覆盖）；probe_error → available/unavailable（换 key 重测） | 手动探测覆盖写（枚举池 probe_status） |
+| ModelCatalogEntry.selected | 布尔开关 | 勾选/取消，手动，无自动变更 | 精选即时生效（非状态机） |
 
 > 现状（管理台引入前）：所有配置来自环境变量，重启生效；密钥无生命周期。
 
@@ -47,6 +49,14 @@
 | 请求日志 | RequestLog | 一次中转请求的遥测记录（只读检视，不改字节，ADR-012） | ts、client_key_id、upstream_key_id、method、path、model、status、latency_ms、stream、prompt_tokens、completion_tokens |
 | 用量聚合 | UsageAggregate | 按小时/天 × 维度（密钥/模型/状态）的聚合 | bucket、维度、requests、errors、tokens |
 | 运行配置 | RelayConfig | 只读展示的运行参数（env 来源） | upstream、timeouts、auth_mode |
+
+## 模型目录实体（Models 域，D0(models)/D2 确认，2026-12-21）
+
+| 对象 | 英文 | 定义 | 关键字段 |
+|------|------|------|---------|
+| 模型目录条目 | ModelCatalogEntry | NIM 目录的本地台账条目（Models 支撑域聚合根）；消失模型仅标记不删除 | model（唯一）、owned_by、selected（精选）、first_seen_at、last_seen_at |
+| 探测快照 | ProbeSnapshot | 值对象，内嵌于目录条目；用上游密钥对单模型发最小对话请求的瞬时结果，替换不修改 | probe_status、probe_latency_ms、probed_at、probe_key_id |
+| 精选集合 | CuratedModelList | 被勾选（selected）条目的派生集合，全局作用域，决定客户端 /v1/models 可见模型；精选为空回退透传全目录 | （派生，不单独持久化） |
 
 ## 业务规则
 
@@ -62,3 +72,5 @@
 | R-08 | 客户端密钥留空等于不鉴权，公网部署不推荐 | .env.example |
 | R-09 | 已有 `.env` 在重新部署时保留；`.env` 权限 600 | deploy.sh |
 | R-10 | 反代层必须关闭缓冲（`proxy_buffering off`），否则流式输出卡顿或一次性吐出；请求体上限 64m（base64 图片） | nginx-nim-proxy.conf、README.md |
+| R-11 | 探测判定：2xx→available；410/404→unavailable（EOL/端点不提供）；401/403/429/超时→probe_error（密钥或限速问题，不覆盖既有快照）；探测为最小请求省配额 | D0(models)/D2 决策（prd-models.md F-2） |
+| R-12 | 客户端 /v1/models：精选非空返回精选列表（OpenAI 格式）；精选为空回退透传全目录；未精选模型不做硬拒，仍按现状轮换转发；精选全局作用域不分客户端 key | D0(models) 用户决策 |

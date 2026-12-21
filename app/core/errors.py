@@ -41,3 +41,20 @@ class InvalidInput(DomainError):
 class UpstreamUnavailable(DomainError):
     status_code = 503
     code = "upstream_unavailable"
+
+
+# models module (models-api.md §3.2; globally unique codes)
+
+class ModelNotFound(DomainError):
+    status_code = 404
+    code = "model_not_found"
+
+
+class UpstreamKeysEmpty(DomainError):
+    status_code = 409
+    code = "upstream_keys_empty"
+
+
+class SelectionInvalid(DomainError):
+    status_code = 422
+    code = "selection_invalid_model"

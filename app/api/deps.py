@@ -9,6 +9,7 @@ from app.core.errors import Forbidden, Unauthorized
 from app.core.http_client import HttpClient
 from app.core.security import bearer_token
 from app.repositories.base import Repository
+from app.services.catalog import CatalogService
 from app.services.keys import KeyService
 from app.services.relay import RelayService
 from app.services.telemetry import TelemetryService
@@ -57,6 +58,14 @@ def get_relay(
     config: Config = Depends(get_config),
 ) -> RelayService:
     return RelayService(repo, http, config)
+
+
+def get_catalog_service(
+    repo: Repository = Depends(get_repo),
+    http: HttpClient = Depends(get_http),
+    config: Config = Depends(get_config),
+) -> CatalogService:
+    return CatalogService(repo, http, config)
 
 
 async def require_admin(

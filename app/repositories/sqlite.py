@@ -296,6 +296,168 @@ class SqliteRepository:
         cl = self._row("SELECT COUNT(*) AS n FROM np_client_key WHERE revoked_at IS NULL")["n"]  # type: ignore[index]
         return {"upstream": int(up), "client": int(cl)}
 
+    # ---- model catalog ----
+
+    def _list_catalog(
+        self,
+        probe_status: str | None,
+        selected: bool | None,
+        keyword: str | None,
+    ) -> list[dict]:
+        # probe_key_label derived at read time (join), never stored.
+        sql = (
+            "SELECT e.*, k.label AS probe_key_label FROM np_model_catalog e "
+            "LEFT JOIN np_upstream_key k ON e.probe_key_id=k.id"
+        )
+        where, params = [], []
+        if probe_status:
+            where.append("e.probe_status=?")
+            params.append(probe_status)
+        if selected is not None:
+            where.append("e.selected=?")
+            params.append(1 if selected else 0)
+        if keyword:
+            where.append("e.model LIKE ?")
+            params.append(f"%{keyword}%")
+        clause = (" WHERE " + " AND ".join(where)) if where else ""
+        return self._rows(sql + clause + " ORDER BY e.model", tuple(params))
+
+    def _get_catalog(self, entry_id: str) -> dict | None:
+        return self._row("SELECT * FROM np_model_catalog WHERE id=?", (entry_id,))
+
+    def _upsert_catalog(self, entries: list[dict], now: str) -> tuple[int, int]:
+        added = 0
+        with self._lock:
+            with self._conn:
+                for entry in entries:
+                    exists = self._conn.execute(
+                        "SELECT 1 FROM np_model_catalog WHERE model=?", (entry["model"],)
+                    ).fetchone()
+                    if exists is None:
+                        # New entry: unprobed, unselected, first_seen_at = now.
+                        self._conn.execute(
+                            "INSERT INTO np_model_catalog "
+                            "(id,model,owned_by,upstream_created,selected,probe_status,"
+                            "first_seen_at,last_seen_at,created_at,updated_at) "
+                            "VALUES (?,?,?,?,0,'unprobed',?,?,?,?)",
+                            (
+                                _new_id(),
+                                entry["model"],
+                                entry.get("owned_by"),
+                                entry.get("upstream_created"),
+                                now,
+                                now,
+                                now,
+                                now,
+                            ),
+                        )
+                        added += 1
+                    else:
+                        # Alignment never touches selected/probe fields.
+                        self._conn.execute(
+                            "UPDATE np_model_catalog SET owned_by=?, upstream_created=?, "
+                            "last_seen_at=?, updated_at=? WHERE model=?",
+                            (
+                                entry.get("owned_by"),
+                                entry.get("upstream_created"),
+                                now,
+                                now,
+                                entry["model"],
+                            ),
+                        )
+        # Entries not seen this refresh keep their older last_seen_at (missing
+        # marker). Counted as total rows minus distinct models seen (exact even
+        # when two refreshes happen within the same timestamp tick).
+        total = self._row("SELECT COUNT(*) AS n FROM np_model_catalog")
+        missing = int(total["n"]) - len({e["model"] for e in entries})  # type: ignore[index]
+        return added, missing
+
+    def _set_model_selection(self, ids: list[str], now: str) -> int:
+        # Full-set overwrite: clear then re-mark. Static SQL only; ids are values.
+        with self._lock:
+            with self._conn:
+                self._conn.execute(
+                    "UPDATE np_model_catalog SET selected=0, updated_at=?", (now,)
+                )
+                for mid in ids:
+                    self._conn.execute(
+                        "UPDATE np_model_catalog SET selected=1, updated_at=? WHERE id=?",
+                        (now, mid),
+                    )
+        row = self._row("SELECT COUNT(*) AS n FROM np_model_catalog WHERE selected=1")
+        return int(row["n"])  # type: ignore[index]
+
+    def _record_probe(self, entry_id: str, snapshot: dict, overwrite: bool) -> None:
+        if overwrite:
+            # available/unavailable: full snapshot replaces the previous one.
+            self._exec(
+                "UPDATE np_model_catalog SET probe_status=?, probe_latency_ms=?, probed_at=?, "
+                "probe_key_id=?, probe_note=?, updated_at=? WHERE id=?",
+                (
+                    snapshot["probe_status"],
+                    snapshot.get("probe_latency_ms"),
+                    snapshot.get("probed_at"),
+                    snapshot.get("probe_key_id"),
+                    snapshot.get("probe_note"),
+                    snapshot["updated_at"],
+                    entry_id,
+                ),
+            )
+        else:
+            # probe_error: only status/note; keep the last successful probe snapshot.
+            self._exec(
+                "UPDATE np_model_catalog SET probe_status=?, probe_note=?, updated_at=? WHERE id=?",
+                (
+                    snapshot["probe_status"],
+                    snapshot.get("probe_note"),
+                    snapshot["updated_at"],
+                    entry_id,
+                ),
+            )
+
+    def _list_selected_models(self) -> list[dict]:
+        return self._rows(
+            "SELECT model, owned_by, upstream_created FROM np_model_catalog "
+            "WHERE selected=1 ORDER BY model"
+        )
+
+    def _count_selected_models(self) -> int:
+        row = self._row("SELECT COUNT(*) AS n FROM np_model_catalog WHERE selected=1")
+        return int(row["n"])  # type: ignore[index]
+
+    def _model_telemetry_stats(self, days: int) -> dict[str, dict]:
+        cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+        agg = self._rows(
+            "SELECT model, COUNT(*) AS requests, "
+            "SUM(CASE WHEN status>=400 THEN 1 ELSE 0 END) AS errors "
+            "FROM np_request_log WHERE model IS NOT NULL AND ts>=? GROUP BY model",
+            (cutoff,),
+        )
+        latest = self._rows(
+            "SELECT l.model AS model, l.status AS status, l.ts AS ts FROM np_request_log l "
+            "JOIN (SELECT model, MAX(ts) AS ts FROM np_request_log "
+            "      WHERE model IS NOT NULL AND ts>=? GROUP BY model) m "
+            "ON l.model=m.model AND l.ts=m.ts",
+            (cutoff,),
+        )
+        stats = {
+            r["model"]: {
+                "requests": int(r["requests"]),
+                "errors": int(r["errors"] or 0),
+                "last_status": None,
+                "last_seen_at": None,
+            }
+            for r in agg
+        }
+        for r in latest:
+            stats.setdefault(
+                r["model"],
+                {"requests": 0, "errors": 0, "last_status": None, "last_seen_at": None},
+            )
+            stats[r["model"]]["last_status"] = int(r["status"])
+            stats[r["model"]]["last_seen_at"] = r["ts"]
+        return stats
+
     def _get_admin_credential(self) -> dict | None:
         return self._row("SELECT * FROM np_admin_credential LIMIT 1")
 
@@ -398,6 +560,38 @@ class SqliteRepository:
 
     async def get_session(self, token_hash: str) -> dict | None:
         return await run_in_threadpool(self._get_session, token_hash)
+
+    # ---- model catalog ----
+
+    async def list_model_catalog(
+        self,
+        *,
+        probe_status: str | None = None,
+        selected: bool | None = None,
+        keyword: str | None = None,
+    ) -> list[dict]:
+        return await run_in_threadpool(self._list_catalog, probe_status, selected, keyword)
+
+    async def get_model_catalog(self, entry_id: str) -> dict | None:
+        return await run_in_threadpool(self._get_catalog, entry_id)
+
+    async def upsert_model_catalog(self, entries: list[dict], now: str) -> tuple[int, int]:
+        return await run_in_threadpool(self._upsert_catalog, entries, now)
+
+    async def set_model_selection(self, ids: list[str], now: str) -> int:
+        return await run_in_threadpool(self._set_model_selection, ids, now)
+
+    async def record_probe(self, entry_id: str, snapshot: dict, *, overwrite: bool) -> None:
+        await run_in_threadpool(self._record_probe, entry_id, snapshot, overwrite)
+
+    async def list_selected_models(self) -> list[dict]:
+        return await run_in_threadpool(self._list_selected_models)
+
+    async def count_selected_models(self) -> int:
+        return await run_in_threadpool(self._count_selected_models)
+
+    async def model_telemetry_stats(self, days: int = 7) -> dict[str, dict]:
+        return await run_in_threadpool(self._model_telemetry_stats, days)
 
     async def aclose(self) -> None:
         await run_in_threadpool(self._conn.close)

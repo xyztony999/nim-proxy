@@ -19,7 +19,7 @@ from starlette.responses import Response
 from starlette.types import Scope
 
 from app.adapters.httpx_client import HttpxAdapter
-from app.api import admin, anthropic, relay, responses, setup
+from app.api import admin, anthropic, catalog, relay, responses, setup
 from app.api.errors import register_exception_handlers
 from app.core.config import build_config, server_env
 from app.repositories.sqlite import SqliteRepository, open_database
@@ -71,6 +71,7 @@ def create_app(platform: str = "server") -> FastAPI:
     app.include_router(relay.router)
     app.include_router(setup.router)
     app.include_router(admin.router)
+    app.include_router(catalog.router)
 
     # Serve the built admin SPA when present (server target).
     dist = Path(__file__).resolve().parent.parent / "web" / "dist"

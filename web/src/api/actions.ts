@@ -1,11 +1,14 @@
 // API actions — URLs align one-to-one with api-admin.md (GR-05).
 
-import { apiFetch } from "./client";
+import { apiFetch, withQuery } from "./client";
 import type {
+  CatalogModel,
+  CatalogRefreshResult,
   ClientKey,
   ConfigView,
   Dashboard,
   Page,
+  ProbeResult,
   RequestLog,
   SetupResult,
   SetupStatus,
@@ -87,3 +90,14 @@ export const listRequestLogs = (params: {
   }
   return apiFetch<Page<RequestLog>>(`${BASE}/request-logs?${q.toString()}`);
 };
+
+// ---- models: catalog refresh / probe / selection (models-api.md §4.2, §7.2) ----
+
+export const listModels = (params?: { probe_status?: string; selected?: boolean; keyword?: string }) =>
+  apiFetch<CatalogModel[]>(withQuery(`${BASE}/models`, params));
+export const refreshCatalog = (upstream_key_id?: string) =>
+  apiFetch<CatalogRefreshResult>(`${BASE}/models/refresh`, { method: "POST", body: JSON.stringify(upstream_key_id ? { upstream_key_id } : {}) });
+export const probeModel = (id: string, upstream_key_id?: string) =>
+  apiFetch<ProbeResult>(`${BASE}/models/${id}/probe`, { method: "POST", body: JSON.stringify(upstream_key_id ? { upstream_key_id } : {}) });
+export const saveSelection = (ids: string[]) =>
+  apiFetch<{ selected_count: number; updated_at: string }>(`${BASE}/models/selection`, { method: "PUT", body: JSON.stringify({ ids }) });

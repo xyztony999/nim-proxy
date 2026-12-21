@@ -88,3 +88,51 @@ export interface SetupResult {
   ok: boolean;
   client_secret: string | null;
 }
+
+// ---- models: catalog & selection (models-api.md §7.2) ----
+
+export type ProbeStatus = "unprobed" | "available" | "unavailable" | "probe_error";
+
+export interface ModelTelemetry {
+  requests: number;
+  errors: number;
+  last_status: number | null;
+  last_seen_at: string | null;
+}
+
+export interface CatalogModel {
+  id: string;
+  model: string;
+  owned_by: string | null;
+  upstream_created: number | null;
+  selected: boolean;
+  probe_status: ProbeStatus;
+  probe_latency_ms: number | null;
+  probed_at: string | null;
+  probe_key_id: string | null;
+  probe_key_label: string | null;
+  probe_note: string | null;
+  first_seen_at: string;
+  last_seen_at: string;
+  created_at: string;
+  updated_at: string;
+  telemetry: ModelTelemetry;
+}
+
+export interface CatalogRefreshResult {
+  total: number;
+  added: number;
+  marked_missing: number;
+  refreshed_at: string;
+  upstream_key_id: string;
+}
+
+export interface ProbeResult {
+  id: string;
+  model: string;
+  probe_status: ProbeStatus;
+  probe_latency_ms: number | null;
+  probed_at: string | null;
+  probe_key_id: string | null;
+  probe_note: string | null;
+}

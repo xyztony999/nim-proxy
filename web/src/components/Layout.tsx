@@ -7,6 +7,7 @@ import DarkMode from "@mui/icons-material/DarkMode";
 import Key from "@mui/icons-material/Key";
 import LightMode from "@mui/icons-material/LightMode";
 import Logout from "@mui/icons-material/Logout";
+import Memory from "@mui/icons-material/Memory";
 import MenuIcon from "@mui/icons-material/Menu";
 import ReceiptLong from "@mui/icons-material/ReceiptLong";
 import SpaceDashboard from "@mui/icons-material/SpaceDashboard";
@@ -24,6 +25,7 @@ const NAV = [
   { to: "/client-keys", label: "客户端密钥", icon: <Key fontSize="small" /> },
   { to: "/usage", label: "用量统计", icon: <BarChart fontSize="small" /> },
   { to: "/request-logs", label: "请求日志", icon: <ReceiptLong fontSize="small" /> },
+  { to: "/models", label: "模型目录", icon: <Memory fontSize="small" /> },
   { to: "/config", label: "运行配置", icon: <Tune fontSize="small" /> },
 ];
 

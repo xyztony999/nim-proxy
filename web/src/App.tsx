@@ -11,6 +11,7 @@ import UpstreamKeys from "./pages/UpstreamKeys";
 import ClientKeys from "./pages/ClientKeys";
 import Usage from "./pages/Usage";
 import RequestLogs from "./pages/RequestLogs";
+import Models from "./pages/Models";
 import Config from "./pages/Config";
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
@@ -39,6 +40,7 @@ export default function App() {
         <Route path="/client-keys" element={<ClientKeys />} />
         <Route path="/usage" element={<Usage />} />
         <Route path="/request-logs" element={<RequestLogs />} />
+        <Route path="/models" element={<Models />} />
         <Route path="/config" element={<Config />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />

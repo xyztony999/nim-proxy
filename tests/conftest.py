@@ -29,21 +29,30 @@ class FakeHttp:
     def __init__(self) -> None:
         self.calls: list[dict] = []
         self.responses: list[FakeStreaming] = []
+        self.exceptions: list[Exception] = []
         self.default = FakeStreaming(200, {"content-type": "application/json"}, b'{"ok":true}')
 
     def queue(self, status: int, headers: dict, content: bytes) -> None:
         self.responses.append(FakeStreaming(status, headers, content))
 
+    def fail_next(self, exc: Exception) -> None:
+        """Make the next outbound call raise (timeout / network error paths)."""
+        self.exceptions.append(exc)
+
+    def _next(self, method, url, headers, content):
+        self.calls.append({"method": method, "url": url, "headers": headers, "content": content})
+        if self.exceptions:
+            raise self.exceptions.pop(0)
+        return self.responses.pop(0) if self.responses else self.default
+
     async def request(self, method, url, *, headers, content):
         from app.core.http_client import HttpClientResponse
 
-        self.calls.append({"method": method, "url": url, "headers": headers})
-        resp = self.responses.pop(0) if self.responses else self.default
+        resp = self._next(method, url, headers, content)
         return HttpClientResponse(resp.status, resp.headers, resp._content)
 
     async def stream(self, method, url, *, headers, content):
-        self.calls.append({"method": method, "url": url, "headers": headers})
-        return self.responses.pop(0) if self.responses else self.default
+        return self._next(method, url, headers, content)
 
 
 @pytest.fixture

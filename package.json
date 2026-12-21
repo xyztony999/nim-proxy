@@ -1,0 +1,13 @@
+{
+  "name": "nim-proxy",
+  "private": true,
+  "version": "1.0.0",
+  "description": "NIM Proxy — 构建脚本入口：前端工程根在 web/，此处仅转发 npm 脚本（无依赖、无 lockfile，依赖全部收敛在 web/package.json）",
+  "scripts": {
+    "dev": "npm --prefix web run dev",
+    "build": "npm --prefix web run build",
+    "typecheck": "npm --prefix web run typecheck",
+    "lint": "npm --prefix web run lint",
+    "preview": "npm --prefix web run preview"
+  }
+}

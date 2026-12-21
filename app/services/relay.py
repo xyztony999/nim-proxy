@@ -39,6 +39,19 @@ class RelayService:
         counts = await self._repo.count_keys()
         return AuthMode.enforced if counts["client"] > 0 else AuthMode.relay_only
 
+    async def _curated_models(self) -> list[dict] | None:
+        """Read the curated set from the catalog table (OHS+ACL, no Models models).
+
+        Fail-open: a storage error falls back to passthrough so clients keep
+        working (PRD 待复核 1 默认裁决). Returns None only on read failure;
+        an empty selection returns [] and the caller falls back too.
+        """
+        try:
+            return await self._repo.list_selected_models()
+        except Exception:  # noqa: BLE001 - curated read must not break the client
+            log.exception("curated models read failed; falling back to upstream passthrough")
+            return None
+
     async def relay(
         self,
         *,
@@ -62,6 +75,27 @@ class RelayService:
                 raise Unauthorized("Invalid or missing API key")
             client_key_id = client["id"]
             await self._repo.record_client_used(client_key_id)
+
+        # 1.5 GET /v1/models (C-01-06): curated listing first; empty selection or
+        # curated-read failure (fail-open) falls through to the passthrough below.
+        if method == "GET" and path.strip("/") == "v1/models":
+            curated = await self._curated_models()
+            if curated:
+                content = json.dumps(_curated_payload(curated)).encode("utf-8")
+                response = Response(content=content, media_type="application/json")
+                telemetry = {
+                    "client_key_id": client_key_id,
+                    "upstream_key_id": None,  # no upstream request is made
+                    "method": method,
+                    "path": "/v1/models",
+                    "model": None,
+                    "status": 200,
+                    "latency_ms": round((time.perf_counter() - t0) * 1000),
+                    "stream": False,
+                    "prompt_tokens": None,
+                    "completion_tokens": None,
+                }
+                return response, telemetry
 
         # 2. upstream key pool
         keys = await self._repo.list_enabled_upstream_keys()
@@ -240,6 +274,20 @@ class RelayService:
             headers={"x-accel-buffering": "no", "cache-control": "no-cache"},
         )
         return response, telemetry
+
+
+def _curated_payload(rows: list[dict]) -> dict:
+    """OpenAI /v1/models shape for the curated set (models-api.md §4.2 C-01-06)."""
+    data = [
+        {
+            "id": row["model"],
+            "object": "model",
+            "created": int(row.get("upstream_created") or 0),
+            "owned_by": row.get("owned_by") or "nvidia",
+        }
+        for row in sorted(rows, key=lambda r: r["model"])
+    ]
+    return {"object": "list", "data": data}
 
 
 def _is_stream_request(body: bytes) -> bool:

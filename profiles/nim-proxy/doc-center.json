@@ -2,7 +2,7 @@
   "_generated": {
     "version": 3,
     "note": "本文件由 engine-gui 文档中心根据项目架构自动生成，可手工编辑（编辑后原样生效）；删除本文件后下次访问将按最新架构重新生成。",
-    "generatedAt": "2026-11-23T09:03:09.367Z",
+    "generatedAt": "2026-12-21T13:21:02.059Z",
     "generator": "engine-gui doc-center 生成器（/dc/api/domains · /api/projects/:id/funcview）"
   },
   "names-map": {},
@@ -11,7 +11,7 @@
       "Relay": {
         "name": "Relay",
         "layer": "核心域",
-        "related": "Admin（读密钥、写遥测）",
+        "related": "Admin（读密钥、写遥测）、Models（读精选）",
         "fishbone": {
           "spine": [
             {
@@ -27,7 +27,7 @@
       "Admin": {
         "name": "Admin",
         "layer": "支撑域",
-        "related": "Relay（被引用）",
+        "related": "Relay（被引用）、Models（用钥/读遥测）",
         "fishbone": {
           "spine": [
             {
@@ -55,6 +55,22 @@
           "lowerRibs": []
         }
       },
+      "Models": {
+        "name": "Models",
+        "layer": "支撑域",
+        "related": "Relay（被读精选）、Admin（用钥/读遥测）",
+        "fishbone": {
+          "spine": [
+            {
+              "code": "AGG-1",
+              "name": "ModelCatalogEntry",
+              "desc": "id,model(唯一),owned_by,selected,first_seen_at,last_seen_at,cr…"
+            }
+          ],
+          "upperRibs": [],
+          "lowerRibs": []
+        }
+      },
       "Platform": {
         "name": "Platform",
         "layer": "通用域",
@@ -62,7 +78,7 @@
         "fishbone": {
           "spine": [
             {
-              "code": "D3",
+              "code": "D4",
               "name": "Platform",
               "desc": "健康/运行时适配/遥测采集"
             }
@@ -124,6 +140,22 @@
             "table": "",
             "type": "aggregate",
             "relation": "Admin 域入口",
+            "parent": null,
+            "condition": ""
+          }
+        ]
+      },
+      "Models": {
+        "description": "目录拉取对齐 / 可用性探测 / 精选维护",
+        "tablePrefix": "",
+        "tableCount": 0,
+        "aggregateRoot": "ModelCatalogEntry",
+        "objects": [
+          {
+            "name": "ModelCatalogEntry",
+            "table": "",
+            "type": "aggregate",
+            "relation": "",
             "parent": null,
             "condition": ""
           }
