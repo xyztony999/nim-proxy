@@ -8,7 +8,7 @@
 # 后端
 pip install -r requirements.txt -r requirements-dev.txt
 # 前端
-cd web && npm ci
+cd web && pnpm install --frozen-lockfile
 ```
 
 ## 提交前请确保全部通过
@@ -21,9 +21,9 @@ python -m pytest --cov=app
 
 # 前端
 cd web
-npm run typecheck
-npm run lint
-npm run build
+pnpm run typecheck
+pnpm run lint
+pnpm run build
 ```
 
 CI（`.github/workflows/ci.yml`）会在 push / PR 时自动跑这些检查。

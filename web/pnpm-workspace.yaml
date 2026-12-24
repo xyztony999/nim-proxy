@@ -1,0 +1,5 @@
+# pnpm 12 默认不执行依赖的安装脚本；esbuild 的 postinstall 用于校验/就地启用原生二进制，放行。
+# fsevents：仅 macOS 的可选包，拒绝。
+allowBuilds:
+  esbuild: true
+  fsevents: false

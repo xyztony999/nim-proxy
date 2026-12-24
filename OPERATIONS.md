@@ -71,8 +71,8 @@ systemctl restart nim-proxy
 
 ```bash
 cd nim-proxy && git pull
-# 重新构建前端（如需）
-(cd web && npm ci && npm run build)
+# 重新构建前端（如需；服务器需 Node 22+ 与 pnpm 12）
+(cd web && pnpm install --frozen-lockfile && pnpm run build)
 bash deploy.sh                        # 保留已有 .env，覆盖代码并重启
 ```
 
