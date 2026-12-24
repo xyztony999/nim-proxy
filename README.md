@@ -90,9 +90,9 @@ NVIDIA_API_KEYS="nvapi-你的密钥" PROXY_API_KEYS="sk-自定义访问密钥" b
 > 需 **Workers Paid**（免费版 10ms CPU 不足以运行 Python）。
 
 ```bash
-# WSL/Linux 内（需 uv + wrangler + Cloudflare API Token）
+# WSL/Linux 内（需 uv + pnpm + wrangler + Cloudflare API Token）
 mv requirements.txt /tmp/req.txt && uvx --from workers-py pywrangler sync && mv /tmp/req.txt requirements.txt
-(cd web && npm ci && npm run build && cd dist && mkdir -p admin && cp -r assets admin/ && cp index.html admin/)
+(cd web && pnpm install --frozen-lockfile && pnpm run build && cd dist && mkdir -p admin && cp -r assets admin/ && cp index.html admin/)
 cp -r app workers/app
 wrangler d1 migrations apply nim-proxy --remote
 wrangler deploy
@@ -155,8 +155,8 @@ ruff check app workers tests
 python -m pytest --cov=app
 
 # 前端
-cd web && npm ci
-npm run typecheck && npm run lint && npm run build
+cd web && pnpm install --frozen-lockfile
+pnpm run typecheck && pnpm run lint && pnpm run build
 ```
 
 ## 已知限制

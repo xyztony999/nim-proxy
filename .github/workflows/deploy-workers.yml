@@ -37,17 +37,20 @@ jobs:
           uvx --from workers-py pywrangler sync
           mv /tmp/requirements.server.txt requirements.txt
 
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-          cache: npm
-          cache-dependency-path: web/package-lock.json
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
 
       - name: Build admin SPA
         working-directory: web
         run: |
-          npm ci --no-audit --no-fund
-          npm run build
+          pnpm install --frozen-lockfile
+          pnpm run build
 
       - name: Layout assets for /admin prefix
         run: |
